@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dev-dist/
+# Recorded walks are location data and must never be committed.
+logs/
+*.log.json
+walk-*.json
+.env*
