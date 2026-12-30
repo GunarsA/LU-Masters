@@ -29,7 +29,9 @@ Every push to `main` runs the checks and publishes to GitHub Pages
    starts at once.
 3. The phone is now locked to the participant's screen, also after a reload. To get out, hold the top
    left corner for about three seconds and enter the PIN.
-4. At the end, tap **Eksportēt datus** or use **Saved walks**. Check that the file has arrived before
+4. Participants can stop at any time with **Beigt agrāk**, without the PIN. Such walks are marked
+   `endedEarly` in the log.
+5. At the end, tap **Eksportēt datus** or use **Saved walks**. Check that the file has arrived before
    the participant leaves. The walk stays on the phone until it is deleted.
 
 The PIN, time limit, distances and what each group sees are in `src/study-config.ts`.

@@ -60,6 +60,7 @@ export function ParticipantView({ log, recorder, onExit }: Props) {
   const [question, setQuestion] = useState<Question | null>(null)
   const [locked, setLocked] = useState<'yes' | 'pin' | 'no'>('yes')
   const finishLogged = useRef(false)
+  const endedEarly = useRef(false)
   const [bottomRef, coveredBottom] = useCovered()
 
   const now = useNow()
@@ -116,10 +117,14 @@ export function ParticipantView({ log, recorder, onExit }: Props) {
 
   const finish = async (by: 'participant' | 'researcher') => {
     const rec = (live.recorder ??= Recorder.resume(log, saveFailed))
-    if (!finishLogged.current) live.log({ type: 'finish', t: Date.now(), by })
-    finishLogged.current = true
+    if (!finishLogged.current) {
+      const t = Date.now()
+      endedEarly.current = !walk.canFinish(t)
+      live.log({ type: 'finish', t, by })
+      finishLogged.current = true
+    }
     try {
-      const done = await rec.stop()
+      const done = await rec.stop({ endedEarly: endedEarly.current })
       live.recorder = null
       if (by === 'researcher') return onExit()
       setSession(done)
@@ -143,6 +148,16 @@ export function ParticipantView({ log, recorder, onExit }: Props) {
       text: 'Beidz to tikai tad, kad esi atgriezies sākumpunktā.',
       yes: 'Beigt pastaigu',
       no: 'Turpināt',
+      onYes: () => void finish('participant'),
+    })
+
+  const askFinishEarly = () =>
+    setQuestion({
+      title: 'Vai tiešām beigt pastaigu?',
+      text: 'To vairs nevarēs turpināt.',
+      yes: 'Beigt agrāk',
+      no: 'Turpināt pastaigu',
+      preferNo: true,
       onYes: () => void finish('participant'),
     })
 
@@ -191,7 +206,14 @@ export function ParticipantView({ log, recorder, onExit }: Props) {
           <h1>Turpināt pastaigu</h1>
           <p>Lietotne tika aizvērta. Pastaigas dati ir saglabāti, un laiks turpina iet.</p>
           <div className="sum"><div><b>{left}</b><span className="cap">Atlicis</span></div></div>
-          <div className="foot"><button className="primary" onClick={() => void goOn()}>Turpināt</button></div>
+          <div className="notes">{notes}</div>
+          <div className="foot">
+            <button className="primary" onClick={() => void goOn()}>Turpināt</button>
+            {/* Nobody should need the researcher or the PIN to stop. */}
+            <button className="quiet" onClick={wrapUp ? askFinish : askFinishEarly}>
+              {wrapUp ? 'Beigt pastaigu' : 'Beigt agrāk'}
+            </button>
+          </div>
         </div>
       ) : (
         <>
@@ -221,6 +243,7 @@ export function ParticipantView({ log, recorder, onExit }: Props) {
                 </div>
               </div>
             )}
+            {!wrapUp && <button className="early float" onClick={askFinishEarly}>Beigt agrāk</button>}
             {notes}
           </div>
           {!hasMap && <div className="only-time"><span>{left}</span><small>atlicis</small></div>}

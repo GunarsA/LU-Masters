@@ -88,5 +88,6 @@ const when = (s: SessionInfo) =>
 function length(s: SessionInfo, recording: boolean): string {
   if (recording) return 'recording now'
   if (s.endedAt === null) return 'ended unexpectedly'
-  return `${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60_000))} min`
+  const min = `${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60_000))} min`
+  return s.endedEarly ? `${min}, ended early` : min
 }

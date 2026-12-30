@@ -58,13 +58,13 @@ export class Recorder {
   }
 
   /** Returns the finished session. If saving fails it throws and goes on recording, so it can be tried again. */
-  async stop(): Promise<SessionInfo> {
+  async stop(extra: Pick<SessionInfo, 'endedEarly'> = {}): Promise<SessionInfo> {
     await this.flush()
     if (this.buffer.length > 0) throw new Error('The end of the walk could not be saved.')
-    const endedAt = Date.now()
-    await db.sessions.update(this.info.id, { endedAt })
+    const end = { ...extra, endedAt: Date.now() }
+    await db.sessions.update(this.info.id, end)
     clearInterval(this.timer)
-    return { ...this.info, endedAt }
+    return { ...this.info, ...end }
   }
 }
 

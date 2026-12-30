@@ -94,6 +94,8 @@ export interface SessionInfo {
   /** The next two are missing in walks recorded before version 1. */
   mapStyle?: MapStyle
   study?: StudyInfo
+  /** Stopped before the time warning with places left to visit. `endedAt` says when. */
+  endedEarly?: boolean
 }
 
 export interface WalkLog {

@@ -78,27 +78,33 @@ export interface Question {
   yes: string
   no: string
   danger?: boolean
+  /** Makes "no" the main button, for things that should not happen by accident. */
+  preferNo?: boolean
   onYes: () => void
 }
 
 /** Used instead of the browser's own dialog, which stops the app, and with it the recording, while open. */
 export function Confirm({ question: q, onClose }: { question: Question | null; onClose: () => void }) {
   if (!q) return null
+  const yes = (
+    <button
+      key="yes"
+      className={`${q.preferNo ? 'secondary' : 'primary'}${q.danger ? ' danger' : ''}`}
+      onClick={() => {
+        onClose()
+        q.onYes()
+      }}
+    >
+      {q.yes}
+    </button>
+  )
+  const no = <button key="no" className={q.preferNo ? 'primary' : 'secondary'} onClick={onClose}>{q.no}</button>
   return (
     <div className="shade">
       <div className="dialog" role="alertdialog" aria-label={q.title}>
         <b>{q.title}</b>
         <p>{q.text}</p>
-        <button
-          className={q.danger ? 'primary danger' : 'primary'}
-          onClick={() => {
-            onClose()
-            q.onYes()
-          }}
-        >
-          {q.yes}
-        </button>
-        <button className="secondary" onClick={onClose}>{q.no}</button>
+        {q.preferNo ? [no, yes] : [yes, no]}
       </div>
     </div>
   )
