@@ -20,5 +20,5 @@ export const ARRIVE_MAX_ACCURACY_M = 25
 export const HERE_M = 75
 
 /** Prevents accidents only: the code is public. */
-export const PIN = '2580'
+export const PIN = '1234'
 export const CORNER_HOLD_MS = 2500
