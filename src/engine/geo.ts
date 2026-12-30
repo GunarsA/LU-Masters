@@ -30,17 +30,20 @@ export function angleDiff(a: number, b: number): number {
   return d > 180 ? d - 360 : d
 }
 
+/** The point a given distance away in a given direction. */
+export function pointAt(c: LatLon, bearingDeg: number, distance: number): LatLon {
+  return {
+    lat: c.lat + (distance * Math.cos(rad(bearingDeg))) / M_PER_DEG,
+    lon: c.lon + (distance * Math.sin(rad(bearingDeg))) / (M_PER_DEG * Math.cos(rad(c.lat))),
+  }
+}
+
 /** Closed ring of [lon, lat] around a point, for drawing the accuracy circle. */
 export function circleRing(c: LatLon, radiusM: number, steps = 48): [number, number][] {
-  const ring: [number, number][] = []
-  for (let i = 0; i <= steps; i++) {
-    const a = ((i % steps) / steps) * 2 * Math.PI
-    ring.push([
-      c.lon + (radiusM * Math.sin(a)) / (M_PER_DEG * Math.cos(rad(c.lat))),
-      c.lat + (radiusM * Math.cos(a)) / M_PER_DEG,
-    ])
-  }
-  return ring
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const p = pointAt(c, ((i % steps) / steps) * 360, radiusM)
+    return [p.lon, p.lat]
+  })
 }
 
 /** Exponential smoothing of a compass direction. Works on the unit vector, so 359° to 1° is a small step. */
@@ -56,4 +59,15 @@ export class HeadingFilter {
     this.t = t
     return norm360(deg(Math.atan2(this.x, this.y)))
   }
+}
+
+/** Largest map zoom at which every place stays within the given pixels of the centre, north up. */
+export function zoomToShow(centre: LatLon, places: LatLon[], halfWidthPx: number, halfHeightPx: number): number {
+  let mPerPx = 0
+  for (const p of places) {
+    const { east, north } = offset(centre, p)
+    mPerPx = Math.max(mPerPx, Math.abs(east) / halfWidthPx, Math.abs(north) / halfHeightPx)
+  }
+  // MapLibre shows the whole equator on 512 px at zoom 0.
+  return Math.log2((M_PER_DEG * 360 * Math.cos(rad(centre.lat))) / 512 / mPerPx)
 }

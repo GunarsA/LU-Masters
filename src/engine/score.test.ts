@@ -38,6 +38,22 @@ it('reacts to different settings on the same walk', () => {
   expect(scoreWalk(log, { ...DEFAULT_SETTINGS, streetRadiusM: 60 }).switchesToHeading).toBe(1)
 })
 
+it('counts only a hidden or closed app as missing data', () => {
+  const log = walk([], [])
+  const gps = log.samples.filter((s) => s.type === 'gps')
+  const from = (t: number) => gps.filter((s) => s.t >= t)
+  log.samples = [
+    ...gps.slice(0, 11), // to 10 s, then a 15 s gap standing still
+    ...from(25_000).filter((s) => s.t <= 40_000),
+    { type: 'visibility', t: 40_500, visible: false },
+    { type: 'visibility', t: 60_500, visible: true },
+    ...from(61_000).filter((s) => s.t <= 80_000), // closed without warning, back 30 s later
+    { type: 'resume', t: 110_000 },
+    ...from(111_000),
+  ]
+  expect(scoreWalk(log, DEFAULT_SETTINGS)).toMatchObject({ hiddenS: 50, longGaps: 1, longGapS: 15 })
+})
+
 it('rejects files that are not walk logs', () => {
   expect(() => parseWalkLog('nope')).toThrow('not valid JSON')
   expect(() => parseWalkLog('{"a":1}')).toThrow('not a walk log')

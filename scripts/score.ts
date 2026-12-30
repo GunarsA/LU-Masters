@@ -38,7 +38,9 @@ for (const file of files) {
   console.log(`  Switches to heading-up: ${s.switchesToHeading}, of which false: ${s.falseSwitches}`)
   console.log(`  Flicker (two switches within 10 s): ${s.flickers}`)
   console.log(`  Time heading-up: ${Math.round(s.headingShare * 100)}%`)
-  console.log(`  Median GPS accuracy: ${s.medianAccuracyM?.toFixed(0) ?? '–'} m, missing data: ${s.gapS.toFixed(0)} s`)
+  console.log(`  Median GPS accuracy: ${s.medianAccuracyM?.toFixed(0) ?? '–'} m`)
+  console.log(`  App hidden or closed: ${s.hiddenS.toFixed(0)} s`)
+  console.log(`  Long gaps between fixes while open (normal when standing still): ${s.longGaps}, ${s.longGapS.toFixed(0)} s in total`)
   for (const m of s.marks.filter((x) => !x.hit)) {
     const at = ((m.t - log.session.startedAt) / 60000).toFixed(1)
     console.log(`  Missed at ${at} min, nearest known junction ${m.nearestM?.toFixed(0) ?? '–'} m away`)

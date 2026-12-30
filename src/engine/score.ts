@@ -5,7 +5,7 @@ import type { PointKind, WalkLog } from './types.ts'
 /** A tap this long after switching back still counts as belonging to that heading-up stretch. */
 const LATE_TAP_MS = 3000
 const FLICKER_MS = 10_000
-/** Longer gaps between fixes are missing data (screen locked), not walking time. */
+/** Longer gaps between fixes are not counted as walking time. */
 const MAX_GAP_MS = 10_000
 
 export interface MarkResult {
@@ -25,7 +25,11 @@ export interface Score {
   flickers: number
   headingShare: number
   medianAccuracyM: number | null
-  gapS: number
+  /** Time the app was hidden or closed, so nothing could be recorded. */
+  hiddenS: number
+  /** Long gaps between fixes while the app was open. Normal when standing still. */
+  longGaps: number
+  longGapS: number
 }
 
 /** Replays a walk in hybrid mode and compares the switches with the tapped decision points. */
@@ -39,9 +43,23 @@ export function scoreWalk(log: WalkLog, settings: Settings): Score {
   let lastFix: number | null = null
   let headingMs = 0
   let totalMs = 0
-  let gapMs = 0
+  let longGaps = 0
+  let longGapMs = 0
+  let hiddenMs = 0
+  let hiddenFrom: number | null = null
+  let hiddenSinceFix = false
+  let lastT: number | null = null
 
   for (const s of log.samples) {
+    // Closing the app may leave no "hidden" sample, so a resume counts from the last sample.
+    if (s.type === 'resume') hiddenFrom ??= lastT
+    lastT = s.t
+    if (s.type === 'visibility' && !s.visible) hiddenFrom ??= s.t
+    else if ((s.type === 'visibility' || s.type === 'resume') && hiddenFrom !== null) {
+      hiddenMs += s.t - hiddenFrom
+      hiddenFrom = null
+      hiddenSinceFix = true
+    }
     if (s.type === 'mark') {
       const open = stretches.at(-1)
       const hit = orientation === 'heading'
@@ -58,13 +76,18 @@ export function scoreWalk(log: WalkLog, settings: Settings): Score {
       accuracies.push(s.acc)
       if (lastFix !== null) {
         const dt = s.t - lastFix
-        if (dt > MAX_GAP_MS) gapMs += dt
-        else {
+        if (dt > MAX_GAP_MS) {
+          if (!hiddenSinceFix) {
+            longGaps++
+            longGapMs += dt
+          }
+        } else {
           totalMs += dt
           if (orientation === 'heading') headingMs += dt
         }
       }
       lastFix = s.t
+      hiddenSinceFix = false
     }
     const next = engine.push(s).orientation
     if (next !== orientation) {
@@ -87,6 +110,8 @@ export function scoreWalk(log: WalkLog, settings: Settings): Score {
     flickers: switchTimes.filter((t, i) => i > 0 && t - switchTimes[i - 1]! < FLICKER_MS).length,
     headingShare: totalMs ? headingMs / totalMs : 0,
     medianAccuracyM: accuracies.length ? accuracies[Math.floor(accuracies.length / 2)]! : null,
-    gapS: gapMs / 1000,
+    hiddenS: hiddenMs / 1000,
+    longGaps,
+    longGapS: longGapMs / 1000,
   }
 }

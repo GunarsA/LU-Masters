@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { easeBearing, Engine } from './engine.ts'
-import { angleDiff, distanceM, HeadingFilter } from './geo.ts'
+import { angleDiff, distanceM, HeadingFilter, pointAt, zoomToShow } from './geo.ts'
 import { DEFAULT_SETTINGS, type Settings } from './settings.ts'
 import type { DecisionPoint, Sample } from './types.ts'
 
@@ -27,6 +27,11 @@ describe('geometry', () => {
     expect(distanceM({ lat: 56.96, lon: 24.11 }, { lat: 56.96, lon: 24.111 })).toBeCloseTo(60.7, 0)
     expect(angleDiff(350, 10)).toBe(20)
     expect(angleDiff(10, 350)).toBe(-20)
+  })
+  it('zooms out just far enough to show every place', () => {
+    // At zoom 15 one pixel is about 1.3 m in Riga.
+    expect(zoomToShow(J, [pointAt(J, 0, 260), pointAt(J, 90, 50)], 200, 200)).toBeCloseTo(15, 1)
+    expect(zoomToShow(J, [pointAt(J, 0, 520)], 200, 200)).toBeCloseTo(14, 1)
   })
   it('smooths across north without swinging through south', () => {
     const f = new HeadingFilter()

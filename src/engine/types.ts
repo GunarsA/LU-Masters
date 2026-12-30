@@ -11,6 +11,34 @@ export interface DecisionPoint {
 
 export type Orientation = 'north' | 'heading'
 
+/** G1: no map. G2: north-up map. G3: rotating map. */
+export type Group = 'G1' | 'G2' | 'G3'
+export type MapStyle = 'minimal' | 'landmarks' | 'detailed'
+
+export interface Checkpoint {
+  id: string
+  lat: number
+  lon: number
+}
+
+export interface CheckpointSet {
+  /** `test`: made around the phone for trying the app out, stored only on that phone. */
+  source: 'study' | 'test'
+  /** The real locations have not been chosen yet. */
+  placeholder: boolean
+  start: { lat: number; lon: number }
+  checkpoints: Checkpoint[]
+}
+
+/** Present only in walks made by participants. */
+export interface StudyInfo {
+  participant: string
+  group: Group
+  limitMin: number
+  warningMin: number
+  places: CheckpointSet
+}
+
 /** Every sample has `t`, the phone's clock in ms when the app received it. */
 export type Sample =
   | {
@@ -44,6 +72,14 @@ export type Sample =
   | { type: 'switch'; t: number; orientation: Orientation; nearestM: number | null }
   | { type: 'camera'; t: number; lat: number; lon: number; zoom: number; follow: boolean }
   | { type: 'note'; t: number; text: string }
+  | { type: 'style'; t: number; style: MapStyle }
+  /** Arrival detected from the location. */
+  | { type: 'arrive'; t: number; checkpoint: string; distanceM: number }
+  /** "Esmu klāt" tapped. `checkpoint` is null if no unvisited one was near enough. */
+  | { type: 'here'; t: number; checkpoint: string | null; distanceM: number | null }
+  /** Recording went on after the app had been closed or reloaded. */
+  | { type: 'resume'; t: number }
+  | { type: 'finish'; t: number; by: 'participant' | 'researcher' }
 
 export interface SessionInfo {
   id: string
@@ -55,6 +91,9 @@ export interface SessionInfo {
   settings: Settings
   points: DecisionPoint[]
   pointsSource: string
+  /** The next two are missing in walks recorded before version 1. */
+  mapStyle?: MapStyle
+  study?: StudyInfo
 }
 
 export interface WalkLog {
