@@ -2,11 +2,14 @@ import type { Sample } from '../engine/types.ts'
 
 type GpsSample = Extract<Sample, { type: 'gps' }>
 
+/** The two views word these in their own language. */
+export type GpsProblem = 'unsupported' | 'blocked' | 'waiting'
+
 const valid = (n: number | null) => (n === null || Number.isNaN(n) || n < 0 ? null : n)
 
-export function startGps(onSample: (s: GpsSample) => void, onError: (message: string) => void): () => void {
+export function startGps(onSample: (s: GpsSample) => void, onError: (problem: GpsProblem) => void): () => void {
   if (!('geolocation' in navigator)) {
-    onError('This device has no location service.')
+    onError('unsupported')
     return () => {}
   }
   const id = navigator.geolocation.watchPosition(
@@ -21,12 +24,7 @@ export function startGps(onSample: (s: GpsSample) => void, onError: (message: st
         heading: valid(c.heading),
         speed: valid(c.speed),
       }),
-    (e) =>
-      onError(
-        e.code === e.PERMISSION_DENIED
-          ? 'Location is blocked. Allow it for this site in the browser settings.'
-          : 'No location yet. Go outdoors and wait a moment.',
-      ),
+    (e) => onError(e.code === e.PERMISSION_DENIED ? 'blocked' : 'waiting'),
     { enableHighAccuracy: true, maximumAge: 0 },
   )
   return () => navigator.geolocation.clearWatch(id)

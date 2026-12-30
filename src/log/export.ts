@@ -4,7 +4,10 @@ export function logFileName(log: WalkLog): string {
   const d = new Date(log.session.startedAt)
   const p = (n: number) => String(n).padStart(2, '0')
   const day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-  return `walk-${day}-${p(d.getHours())}${p(d.getMinutes())}-${log.session.id.slice(0, 4)}.json`
+  const study = log.session.study
+  const who = study ? `P${study.participant}-${study.group}-` : ''
+  // .gitignore relies on the "walk-" at the start.
+  return `walk-${who}${day}-${p(d.getHours())}${p(d.getMinutes())}-${log.session.id.slice(0, 4)}.json`
 }
 
 /** Share sheet where the phone supports it (installed iPhone apps cannot download reliably), else a download. */

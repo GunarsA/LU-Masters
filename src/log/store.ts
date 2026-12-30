@@ -21,17 +21,23 @@ export class Recorder {
   count = 0
   private buffer: Sample[] = []
   private readonly timer: ReturnType<typeof setInterval>
-  private readonly onError: (message: string) => void
+  onError: (message: string) => void
 
-  private constructor(info: SessionInfo, onError: (message: string) => void) {
+  private constructor(info: SessionInfo, count: number, onError: (message: string) => void) {
     this.info = info
+    this.count = count
     this.onError = onError
     this.timer = setInterval(() => void this.flush(), FLUSH_MS)
   }
 
   static async start(info: SessionInfo, onError: (message: string) => void): Promise<Recorder> {
     await db.sessions.add(info)
-    return new Recorder(info, onError)
+    return new Recorder(info, 0, onError)
+  }
+
+  /** Goes on with a walk that was cut off when the app closed. New samples follow the saved ones. */
+  static resume(log: WalkLog, onError: (message: string) => void): Recorder {
+    return new Recorder(log.session, log.samples.length, onError)
   }
 
   add(s: Sample): void {
@@ -51,14 +57,20 @@ export class Recorder {
     }
   }
 
-  async stop(): Promise<void> {
-    clearInterval(this.timer)
+  /** Returns the finished session. If saving fails it throws and goes on recording, so it can be tried again. */
+  async stop(): Promise<SessionInfo> {
     await this.flush()
-    await db.sessions.update(this.info.id, { endedAt: Date.now() })
+    if (this.buffer.length > 0) throw new Error('The end of the walk could not be saved.')
+    const endedAt = Date.now()
+    await db.sessions.update(this.info.id, { endedAt })
+    clearInterval(this.timer)
+    return { ...this.info, endedAt }
   }
 }
 
 export const listSessions = (): Promise<SessionInfo[]> => db.sessions.orderBy('startedAt').reverse().toArray()
+
+export const getSession = (id: string): Promise<SessionInfo | undefined> => db.sessions.get(id)
 
 export async function readLog(session: SessionInfo): Promise<WalkLog> {
   const chunks = await db.chunks.where('sessionId').equals(session.id).sortBy('seq')

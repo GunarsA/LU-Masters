@@ -5,41 +5,55 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { easeBearing, type EngineState } from '../engine/engine.ts'
 import { angleDiff, circleRing, type LatLon } from '../engine/geo.ts'
 import { pointsToGeoJson } from '../engine/osm.ts'
-import type { DecisionPoint, WalkLog } from '../engine/types.ts'
+import type { CheckpointSet, DecisionPoint, MapStyle, WalkLog } from '../engine/types.ts'
+import { flagIcon, pinIcon } from './icons.tsx'
+import { mapStyle, placesLayer } from './mapStyles.ts'
 
 // MapLibre looks for its worker next to its own file, which no longer exists after bundling.
 setWorkerUrl(workerUrl)
 
-const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
 const STUDY_AREA: [number, number] = [24.105, 56.963]
+const NO_POINTS: DecisionPoint[] = []
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
 interface Props {
   /** Read on every frame, so sensor updates do not re-render the map component. */
   stateRef: RefObject<EngineState>
-  points: DecisionPoint[]
-  track: WalkLog | null
+  mapStyle: MapStyle
+  /** Junction dots. Participants must never see them: they show where the map is about to rotate. */
+  points?: DecisionPoint[]
+  places?: CheckpointSet | null
+  visited?: ReadonlySet<string>
+  track?: WalkLog | null
   follow: boolean
+  /** Zoom when the first position arrives. */
+  zoom: number
+  /** Height covered by the panels, so the position is centred in what stays visible. */
+  coveredTop?: number
+  coveredBottom?: number
   onDrag: () => void
   onUserMove: (centre: LatLon, zoom: number) => void
 }
 
-export function MapView({ stateRef, points, track, follow, onDrag, onUserMove }: Props) {
+export function MapView({
+  stateRef, mapStyle: styleKind, points = NO_POINTS, places = null, visited, track = null, follow, zoom,
+  coveredTop = 0, coveredBottom = 0, onDrag, onUserMove,
+}: Props) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
-  const live = useRef({ follow, onDrag, onUserMove, points, track })
-  live.current = { follow, onDrag, onUserMove, points, track }
+  const live = useRef({ follow, onDrag, onUserMove, points, track, zoom, styleKind })
+  live.current = { follow, onDrag, onUserMove, points, track, zoom, styleKind }
 
   useEffect(() => {
     const m = new MapLibreMap({
       container: box.current!,
-      style: STYLE,
+      style: mapStyle(live.current.styleKind),
       center: STUDY_AREA,
       zoom: 15,
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
-      attributionControl: { compact: true },
+      attributionControl: { compact: false },
     })
     map.current = m
     m.touchZoomRotate.disableRotation()
@@ -47,11 +61,12 @@ export function MapView({ stateRef, points, track, follow, onDrag, onUserMove }:
 
     const el = document.createElement('div')
     el.className = 'puck'
-    el.innerHTML = '<div class="puck-arrow"></div><div class="puck-dot"></div>'
+    el.innerHTML = '<i class="cone"></i><i class="dot"></i>'
     const puck = new Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' })
     let puckShown = false
 
     m.on('load', () => {
+      showPlaceLabels(m, live.current.styleKind) // it may have changed while loading
       for (const id of ['accuracy', 'points', 'track']) m.addSource(id, { type: 'geojson', data: EMPTY })
       m.addLayer({
         id: 'track-line', type: 'line', source: 'track', filter: ['==', '$type', 'LineString'],
@@ -59,14 +74,14 @@ export function MapView({ stateRef, points, track, follow, onDrag, onUserMove }:
       })
       m.addLayer({
         id: 'accuracy', type: 'fill', source: 'accuracy',
-        paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.15 },
+        paint: { 'fill-color': '#0a6cff', 'fill-opacity': 0.12 },
       })
       m.addLayer({
         id: 'points', type: 'circle', source: 'points',
         paint: {
-          'circle-radius': 5,
-          'circle-color': ['match', ['get', 'kind'], 'path', '#16a34a', '#ea580c'],
-          'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
+          'circle-radius': 6,
+          'circle-color': ['match', ['get', 'kind'], 'path', '#1f9d4d', '#e8590c'],
+          'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
         },
       })
       m.addLayer({
@@ -126,7 +141,7 @@ export function MapView({ stateRef, points, track, follow, onDrag, onUserMove }:
       if (!live.current.follow || touches > 0 || m.isMoving()) return
       if (!centred) {
         centred = true
-        m.jumpTo({ center: [s.lon, s.lat], zoom: 17 })
+        m.jumpTo({ center: [s.lon, s.lat], zoom: live.current.zoom })
         return
       }
       const c = m.getCenter()
@@ -151,6 +166,32 @@ export function MapView({ stateRef, points, track, follow, onDrag, onUserMove }:
   useEffect(() => setData(map.current, 'points', pointsToGeoJson(points)), [points])
   useEffect(() => setData(map.current, 'track', trackGeoJson(track)), [track])
 
+  useEffect(() => {
+    const m = map.current
+    if (m?.getSource('accuracy')) showPlaceLabels(m, styleKind)
+  }, [styleKind])
+
+  useEffect(() => {
+    map.current?.setPadding({ top: coveredTop, bottom: coveredBottom, left: 0, right: 0 })
+  }, [coveredTop, coveredBottom])
+
+  const visitedKey = visited ? [...visited].sort().join() : ''
+  useEffect(() => {
+    if (!places || !map.current) return
+    const done = new Set(visitedKey.split(','))
+    const markers = places.checkpoints.map((c) => {
+      const el = document.createElement('div')
+      el.className = done.has(c.id) ? 'pin visited' : 'pin'
+      el.innerHTML = pinIcon(done.has(c.id))
+      return new Marker({ element: el, anchor: 'bottom' }).setLngLat([c.lon, c.lat]).addTo(map.current!)
+    })
+    const el = document.createElement('div')
+    el.className = 'start'
+    el.innerHTML = flagIcon
+    markers.push(new Marker({ element: el }).setLngLat([places.start.lon, places.start.lat]).addTo(map.current))
+    return () => markers.forEach((marker) => marker.remove())
+  }, [places, visitedKey])
+
   // While following, pinch and wheel zoom keep the position in the centre.
   useEffect(() => {
     const m = map.current
@@ -164,6 +205,12 @@ export function MapView({ stateRef, points, track, follow, onDrag, onUserMove }:
   }, [follow])
 
   return <div ref={box} className="map" />
+}
+
+function showPlaceLabels(m: MapLibreMap, kind: MapStyle): void {
+  if (m.getLayer('places')) m.removeLayer('places')
+  const layer = placesLayer(kind)
+  if (layer) m.addLayer(layer, m.getLayer('track-line') ? 'track-line' : undefined)
 }
 
 function setData(m: MapLibreMap | null, id: string, data: GeoJSON.GeoJSON): void {
