@@ -111,7 +111,7 @@ export function ParticipantView({ log, recorder, onExit }: Props) {
   const goOn = async () => {
     await requestCompass()
     live.recorder ??= Recorder.resume(log, saveFailed)
-    live.log({ type: 'resume', t: Date.now() })
+    live.event({ type: 'resume', t: Date.now() })
     setRunning(true)
   }
 

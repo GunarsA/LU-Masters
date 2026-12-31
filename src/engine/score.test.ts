@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { scoreWalk } from './score.ts'
+import { findStops, scoreWalk } from './score.ts'
 import { DEFAULT_SETTINGS } from './settings.ts'
 import { parseWalkLog, type DecisionPoint, type Sample, type WalkLog } from './types.ts'
 
@@ -26,16 +26,41 @@ function walk(points: DecisionPoint[], tapsAtM: number[]): WalkLog {
 
 it('counts hits, misses and false switches', () => {
   // Known junctions at 100 and 200 m; the walker found real choices at 100 and 280 m.
-  const s = scoreWalk(walk([pt(100), pt(200)], [100, 280]), DEFAULT_SETTINGS)
+  const s = scoreWalk(walk([pt(100), pt(200)], [100, 280]), { ...DEFAULT_SETTINGS, passedM: 0 })
   expect(s).toMatchObject({ hits: 1, switchesToHeading: 2, falseSwitches: 1, flickers: 0 })
   expect(s.marks.map((m) => m.hit)).toEqual([true, false])
   expect(s.marks[0]!.leadS).toBeGreaterThan(10)
   expect(s.headingShare).toBeCloseTo(0.4, 1) // 2 x (25 m before + 35 m after) of 300 m
+  expect(s.chanceHits).toBeCloseTo(0.8, 1)
 })
 
 it('reacts to different settings on the same walk', () => {
   const log = walk([pt(100), pt(200)], [100])
-  expect(scoreWalk(log, { ...DEFAULT_SETTINGS, streetRadiusM: 60 }).switchesToHeading).toBe(1)
+  expect(scoreWalk(log, { ...DEFAULT_SETTINGS, passedM: 0, streetRadiusM: 60 }).switchesToHeading).toBe(1)
+  expect(scoreWalk(log, { ...DEFAULT_SETTINGS, passedM: 12 }).headingShare).toBeCloseTo(0.25, 1)
+})
+
+it('reports junctions across the street separately', () => {
+  const log = walk([pt(100), pt(200)], [100, 200])
+  const second = log.samples.findLast((s) => s.type === 'mark')!
+  if (second.type === 'mark') second.across = true
+  const s = scoreWalk(log, DEFAULT_SETTINGS)
+  expect(s).toMatchObject({ hits: 1, switchesToHeading: 2, falseSwitches: 0, acrossSwitches: 1 })
+  expect([s.marks.length, s.across.length]).toEqual([1, 1])
+})
+
+it('finds stops and whether a traffic light was near', () => {
+  const log = walk([pt(100)], [])
+  const later = log.samples.filter((s) => s.t > 70_000).map((s) => ({ ...s, t: s.t + 30_000 }))
+  const at98 = log.samples.find((s) => s.t === 70_000)!
+  // One slow fix, then silence until the walker moves on 30 s later, as iPhones do.
+  log.samples = [...log.samples.filter((s) => s.t < 70_000), { ...at98, speed: 0 } as Sample, ...later]
+  const [stop, ...others] = findStops(log, [pt(110), pt(280)])
+  expect(others).toEqual([])
+  expect(stop).toMatchObject({ t: 70_000, durationS: 31 })
+  expect(stop!.junctionM).toBeCloseTo(2, 0)
+  expect(stop!.lightM).toBeCloseTo(12, 0)
+  expect(findStops(log)[0]!.lightM).toBeNull()
 })
 
 it('counts only a hidden or closed app as missing data', () => {

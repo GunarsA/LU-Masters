@@ -21,8 +21,13 @@ interface OsmRelation {
   tags?: Record<string, string>
   members: { type: string; role: string; geometry?: (LatLon | null)[] }[]
 }
+interface OsmNode extends LatLon {
+  type: 'node'
+  id: number
+  tags?: Record<string, string>
+}
 export interface OsmData {
-  elements: (OsmWay | OsmRelation)[]
+  elements: (OsmWay | OsmRelation | OsmNode)[]
 }
 
 const STREETS = new Set(
@@ -40,7 +45,8 @@ export async function fetchOsm(b: Bbox, headers: Record<string, string> = {}): P
   const box = `(${b.south},${b.west},${b.north},${b.east})`
   const query =
     `[out:json][timeout:25];(way["highway"]${box};way["leisure"="park"]${box};` +
-    `relation["leisure"="park"]${box};);out body geom;`
+    `relation["leisure"="park"]${box};node["highway"="traffic_signals"]${box};` +
+    `node["highway"="crossing"]${box};);out body geom;`
   let problem = 'no answer'
   for (const url of ENDPOINTS) {
     try {
@@ -69,7 +75,7 @@ function pairs<T>(items: T[]): [T, T][] {
 function parkOutlines(data: OsmData): Segment[][] {
   const parks: Segment[][] = []
   for (const e of data.elements) {
-    if (e.tags?.leisure !== 'park') continue
+    if (e.type === 'node' || e.tags?.leisure !== 'park') continue
     if (e.type === 'way') parks.push(pairs(e.geometry))
     else {
       parks.push(
@@ -143,9 +149,38 @@ export function findDecisionPoints(data: OsmData, mergeM = 20): DecisionPoint[] 
   return merge(found, mergeM)
 }
 
+/** Traffic lights for vehicles or for people crossing, one point per mapped signal. */
+export function findTrafficLights(data: OsmData): LatLon[] {
+  const lights: LatLon[] = []
+  for (const e of data.elements) {
+    if (e.type === 'relation') continue
+    const t = e.tags ?? {}
+    const crossing = t.highway === 'crossing' || t.footway === 'crossing' || t.cycleway === 'crossing'
+    const signals = t['crossing:signals'] === 'yes' || (t.crossing === 'traffic_signals' && t['crossing:signals'] !== 'no')
+    if (t.highway !== 'traffic_signals' && !(crossing && signals)) continue
+    if (e.type === 'node') lights.push(rounded(e))
+    // Both ends of a crossing: that is where people wait.
+    else lights.push(rounded(e.geometry[0]!), rounded(e.geometry.at(-1)!))
+  }
+  return lights
+}
+
+/** One place per junction, for drawing. */
+export const mergeLights = (lights: LatLon[], mergeM = 30): LatLon[] =>
+  groupNear(lights, mergeM).map((g) => rounded(g.centre))
+
+const round = (x: number) => Math.round(x * 1e6) / 1e6
+const rounded = ({ lat, lon }: LatLon): LatLon => ({ lat: round(lat), lon: round(lon) })
+
 /** One real junction is often several map nodes, for example on a dual carriageway. */
-function merge(points: DecisionPoint[], mergeM: number): DecisionPoint[] {
-  const groups: { centre: DecisionPoint; n: number }[] = []
+const merge = (points: DecisionPoint[], mergeM: number): DecisionPoint[] =>
+  groupNear(points, mergeM).map(({ centre, members }) => ({
+    ...rounded(centre),
+    kind: members.some((p) => p.kind === 'street') ? 'street' : 'path',
+  }))
+
+function groupNear<T extends LatLon>(points: T[], mergeM: number): { centre: LatLon; members: T[] }[] {
+  const groups: { centre: LatLon; members: T[] }[] = []
   for (const p of [...points].sort((a, b) => a.lat - b.lat || a.lon - b.lon)) {
     let best: (typeof groups)[number] | null = null
     let bestM = mergeM
@@ -157,20 +192,28 @@ function merge(points: DecisionPoint[], mergeM: number): DecisionPoint[] {
       }
     }
     if (!best) {
-      groups.push({ centre: p, n: 1 })
+      groups.push({ centre: p, members: [p] })
       continue
     }
-    const { centre, n } = best
-    best.centre = {
-      lat: (centre.lat * n + p.lat) / (n + 1),
-      lon: (centre.lon * n + p.lon) / (n + 1),
-      kind: centre.kind === 'street' || p.kind === 'street' ? 'street' : 'path',
-    }
-    best.n++
+    const { centre, members } = best
+    const n = members.length
+    best.centre = { lat: (centre.lat * n + p.lat) / (n + 1), lon: (centre.lon * n + p.lon) / (n + 1) }
+    members.push(p)
   }
-  const round = (x: number) => Math.round(x * 1e6) / 1e6
-  return groups.map(({ centre: c }) => ({ lat: round(c.lat), lon: round(c.lon), kind: c.kind }))
+  return groups
 }
+
+export type LightsGeoJson = GeoJSON.FeatureCollection<GeoJSON.Point>
+
+export const lightsToGeoJson = (lights: LatLon[]): LightsGeoJson => ({
+  type: 'FeatureCollection',
+  features: lights.map((p) => ({
+    type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+  })),
+})
+
+export const lightsFromGeoJson = (g: LightsGeoJson): LatLon[] =>
+  g.features.map((f) => ({ lon: f.geometry.coordinates[0]!, lat: f.geometry.coordinates[1]! }))
 
 export type PointsGeoJson = GeoJSON.FeatureCollection<GeoJSON.Point, { kind: DecisionPoint['kind'] }>
 

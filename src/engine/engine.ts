@@ -1,8 +1,10 @@
-import { angleDiff, distanceM, HeadingFilter, norm360 } from './geo.ts'
+import { angleDiff, distanceM, HeadingFilter, type LatLon, norm360 } from './geo.ts'
 import type { Settings } from './settings.ts'
 import type { DecisionPoint, Orientation, Sample } from './types.ts'
 
 const GPS_HEADING_MAX_AGE_MS = 5000
+/** How long after a return to the app positions from before it may still arrive. */
+const RETURN_MS = 5000
 
 export interface EngineState {
   t: number
@@ -56,8 +58,9 @@ export class Engine {
   private lastSwitchT = -Infinity
   private lastFixT = -Infinity
   private slowSince: number | null = null
-  /** Metres outside the nearest trigger circle, negative when inside. */
-  private outsideM = Infinity
+  private returnedT = -Infinity
+  /** Junctions being visited. `turnM` is the closest approach, or once passed the furthest distance since. */
+  private readonly visits = new Map<DecisionPoint, { passed: boolean; turnM: number }>()
 
   constructor(settings: Settings, points: DecisionPoint[]) {
     this.settings = settings
@@ -67,20 +70,32 @@ export class Engine {
 
   setSettings(settings: Settings): void {
     this.settings = settings
+    this.visits.clear()
     this.applyMode()
   }
 
   setPoints(points: DecisionPoint[]): void {
     this.points = points
+    this.visits.clear()
     if (this.state.lat !== null && this.state.lon !== null) this.locate(this.state.lat, this.state.lon)
   }
 
   push(s: Sample): EngineState {
     if (s.type === 'gps') this.onGps(s)
     else if (s.type === 'compass') this.onCompass(s)
-    else return this.state
+    else {
+      if (s.type === 'resume' || (s.type === 'visibility' && s.visible)) this.onReturn(s.t)
+      return this.state
+    }
     this.updateHeading(s.t)
     return this.state
+  }
+
+  /** The walker may be anywhere by now, so what was known about junctions and the last switch is dropped. */
+  private onReturn(t: number): void {
+    this.returnedT = t
+    this.lastSwitchT = -Infinity
+    this.visits.clear()
   }
 
   private onGps(s: Extract<Sample, { type: 'gps' }>): void {
@@ -108,7 +123,9 @@ export class Engine {
       slow,
     }
     this.locate(s.lat, s.lon)
-    if (this.settings.mode === 'hybrid' && !this.state.poorGps) this.updateHybrid(s.t)
+    // The phone first repeats old positions after a return. They must not turn the map.
+    const old = s.t - this.returnedT < RETURN_MS && s.fixT < this.returnedT
+    if (this.settings.mode === 'hybrid' && !this.state.poorGps && !old) this.updateHybrid(s)
   }
 
   private onCompass(s: Extract<Sample, { type: 'compass' }>): void {
@@ -137,25 +154,51 @@ export class Engine {
   private locate(lat: number, lon: number): void {
     let nearest: DecisionPoint | null = null
     let nearestM = Infinity
-    this.outsideM = Infinity
     for (const p of this.points) {
       const d = distanceM({ lat, lon }, p)
       if (d < nearestM) {
         nearestM = d
         nearest = p
       }
-      const radius = p.kind === 'street' ? this.settings.streetRadiusM : this.settings.pathRadiusM
-      this.outsideM = Math.min(this.outsideM, d - radius)
     }
     this.state = { ...this.state, nearest, nearestM: nearest ? nearestM : null }
   }
 
-  private updateHybrid(t: number): void {
+  /** `inside`: within the trigger radius of a junction not yet passed. `left`: done with all of them. */
+  private visitJunctions(here: LatLon): { inside: boolean; left: boolean } {
+    const { streetRadiusM, pathRadiusM, exitMarginM, passedM } = this.settings
+    let inside = false
+    let left = true
+    for (const p of this.points) {
+      const d = distanceM(here, p)
+      const outsideM = d - (p.kind === 'street' ? streetRadiusM : pathRadiusM)
+      if (outsideM >= exitMarginM && outsideM > 0) {
+        this.visits.delete(p)
+        continue
+      }
+      let visit = this.visits.get(p)
+      if (!visit && outsideM <= 0) this.visits.set(p, (visit = { passed: false, turnM: d }))
+      if (visit && passedM > 0) {
+        visit.turnM = visit.passed ? Math.max(visit.turnM, d) : Math.min(visit.turnM, d)
+        // Turning around and coming back counts as a new visit.
+        if (Math.abs(d - visit.turnM) > passedM) {
+          visit.passed = !visit.passed
+          visit.turnM = d
+        }
+      }
+      if (visit?.passed) continue
+      left = false
+      if (outsideM <= 0) inside = true
+    }
+    return { inside, left }
+  }
+
+  private updateHybrid({ t, lat, lon }: Extract<Sample, { type: 'gps' }>): void {
+    // Before the time check, so nothing is missed while a mode is being held.
+    const { inside, left } = this.visitJunctions({ lat, lon })
     if (t - this.lastSwitchT < this.settings.minModeS * 1000) return
     const { slow, speed, orientation } = this.state
     const walking = speed !== null && speed >= this.settings.gpsHeadingMinSpeed
-    const inside = this.outsideM <= 0
-    const left = this.outsideM >= this.settings.exitMarginM
 
     let enter: boolean
     let exit: boolean

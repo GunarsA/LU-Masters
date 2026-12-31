@@ -33,6 +33,12 @@ export class Live {
     this.log({ type: 'note', t: Date.now(), text: this.awake ? 'screen lock held off' : 'screen lock not held off' })
   }
 
+  /** Something that happened to the app itself. The engine needs it too, so that a replay gives the same result. */
+  event(s: Extract<Sample, { type: 'visibility' | 'resume' }>): void {
+    this.log(s)
+    this.engine.push(s)
+  }
+
   push(s: Sample): void {
     this.log(s)
     this.change(s.t, () => this.engine.push(s))

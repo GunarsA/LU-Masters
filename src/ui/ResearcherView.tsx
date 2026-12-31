@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Engine, type EngineState } from '../engine/engine.ts'
-import { fetchOsm, findDecisionPoints, pointsFromGeoJson, type PointsGeoJson } from '../engine/osm.ts'
+import type { LatLon } from '../engine/geo.ts'
+import {
+  fetchOsm, findDecisionPoints, findTrafficLights, lightsFromGeoJson, type LightsGeoJson, pointsFromGeoJson, type PointsGeoJson,
+} from '../engine/osm.ts'
 import { DEFAULT_SETTINGS, type MapMode, type Settings } from '../engine/settings.ts'
 import { checkpointsFromGeoJson, testCheckpoints, visitedBy, type CheckpointGeoJson } from '../engine/study.ts'
 import type { CheckpointSet, DecisionPoint, MapStyle, SessionInfo, StudyInfo, WalkLog } from '../engine/types.ts'
@@ -22,10 +25,13 @@ import { WalksPage } from './WalksPage.tsx'
 interface PointSet {
   source: string
   points: DecisionPoint[]
+  /** Missing in sets stored on the phone by older versions. */
+  lights?: LatLon[]
 }
 
 const NO_POINTS: PointSet = { source: 'None', points: [] }
 const ZOOM = 17
+const INFO_MS = 4000
 const MODES: [MapMode, string][] = [
   ['north', 'North-up'],
   ['heading', 'Heading-up'],
@@ -52,8 +58,12 @@ async function fetchData<T>(file: string): Promise<T> {
 }
 
 async function studyAreaPoints(): Promise<PointSet> {
-  const points = pointsFromGeoJson(await fetchData<PointsGeoJson>('decision_points.geojson'))
-  return { source: `Study area, ${points.length}`, points }
+  const [junctions, lights] = await Promise.all([
+    fetchData<PointsGeoJson>('decision_points.geojson'),
+    fetchData<LightsGeoJson>('traffic_lights.geojson'),
+  ])
+  const points = pointsFromGeoJson(junctions)
+  return { source: `Study area, ${points.length}`, points, lights: lightsFromGeoJson(lights) }
 }
 
 const isStudyArea = (set: PointSet) => set.source.startsWith('Study area')
@@ -69,6 +79,7 @@ function newSession(settings: Settings, set: PointSet, mapStyle: MapStyle, study
     settings,
     points: set.points,
     pointsSource: set.source,
+    ...(set.lights && { lights: set.lights }),
     mapStyle,
     ...(study && { study }),
   }
@@ -94,9 +105,13 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
   const [follow, setFollow] = useState(true)
   const [showStyles, setShowStyles] = useState(false)
   const [showAll, setShowAll] = useState(false)
+  const [compact, setCompact] = useState(() => load<boolean>('compactPanel') ?? false)
+  /** Problems stay until closed. */
   const [message, setMessage] = useState<string | null>(error ?? null)
+  /** Good news goes away by itself. */
+  const [info, setInfo] = useState<string | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
-  const [marks, setMarks] = useState(0)
+  const [marks, setMarks] = useState({ here: 0, across: 0 })
   const [recorder, setRecorder] = useState<Recorder | null>(null)
   const [replay, setReplay] = useState<Replay | null>(null)
   const [sheetRef, sheetHeight] = useCovered()
@@ -115,6 +130,12 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
     [],
   )
   useEffect(() => void refresh(), [refresh, recorder])
+
+  useEffect(() => {
+    if (!info) return
+    const id = setTimeout(() => setInfo(null), INFO_MS)
+    return () => clearTimeout(id)
+  }, [info])
 
   const usePoints = useCallback((set: PointSet) => {
     live.engine.setPoints(set.points)
@@ -158,13 +179,15 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
   }
 
   const startTestWalk = async () => {
+    setInfo(null)
     try {
       await startSensors()
       const rec = await Recorder.start(newSession(settings, pointSet, mapStyle), setMessage)
       live.recorder = rec
       live.logAwake()
       setRecorder(rec)
-      setMarks(0)
+      setMarks({ here: 0, across: 0 })
+      setShowAll(false)
     } catch (e) {
       setMessage(`Recording could not start: ${String(e)}`)
     }
@@ -175,7 +198,7 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
       await recorder?.stop()
       live.recorder = null
       setRecorder(null)
-      setMessage('Walk saved on this device. Export it from Saved walks.')
+      setInfo('Walk saved on this device. Export it from Saved walks.')
     } catch (e) {
       setMessage(String(e))
     }
@@ -187,9 +210,9 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
       danger: true, onYes: () => void stopTestWalk(),
     })
 
-  const mark = () => {
-    live.log({ type: 'mark', t: Date.now() })
-    setMarks((m) => m + 1)
+  const mark = (across: boolean) => {
+    live.log({ type: 'mark', t: Date.now(), ...(across && { across }) })
+    setMarks((m) => (across ? { ...m, across: m.across + 1 } : { ...m, here: m.here + 1 }))
     navigator.vibrate?.(40)
   }
 
@@ -235,14 +258,13 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
     if (lat === null || lon === null) throw new Error('No location yet.')
     const [dLat, dLon] = [0.009, 0.009 / Math.cos((lat * Math.PI) / 180)]
     const round = (x: number) => Math.round(x * 1000) / 1000
-    const points = findDecisionPoints(
-      await fetchOsm({
-        south: round(lat - dLat), north: round(lat + dLat), west: round(lon - dLon), east: round(lon + dLon),
-      }),
-    )
+    const data = await fetchOsm({
+      south: round(lat - dLat), north: round(lat + dLat), west: round(lon - dLon), east: round(lon + dLon),
+    })
+    const points = findDecisionPoints(data)
     if (points.length === 0) throw new Error('No junctions found around here.')
     if (live.recorder) throw new Error('Junctions cannot change while recording.')
-    usePoints({ source: `Around you, ${points.length}`, points })
+    usePoints({ source: `Around you, ${points.length}`, points, lights: findTrafficLights(data) })
   }
 
   // During a replay the pins fill in as the walk reaches them.
@@ -255,12 +277,15 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
   const visited = new Set(arrivals.filter((s) => s.t <= replayT).map((s) => visitedBy(s)!))
 
   const problem = gpsProblem && GPS_TEXT[gpsProblem]
+  // While recording, the map matters most: everything but the numbers and the buttons waits behind a tap.
+  const slim = recorder !== null && !showAll
   return (
-    <div className="researcher" style={{ '--sheet': `${sheetHeight}px` } as React.CSSProperties}>
+    <div className={compact ? 'researcher compact' : 'researcher'} style={{ '--sheet': `${sheetHeight}px` } as React.CSSProperties}>
       <MapView
         stateRef={live.stateRef}
         mapStyle={mapStyle}
         points={replay ? replay.log.session.points : pointSet.points}
+        lights={replay?.log.session.lights ?? pointSet.lights}
         places={replayPlaces}
         visited={visited}
         track={replay?.log ?? null}
@@ -297,22 +322,34 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
       </div>
 
       <div className="sheet" ref={sheetRef}>
-        {(message ?? problem) && (
-          <button className="message" onClick={() => setMessage(null)}>{message ?? problem}</button>
+        {info && <div className="message good" role="status">{info}</div>}
+        {message ? (
+          <div className="message" role="alert">
+            {message}
+            <button aria-label="Close message" onClick={() => setMessage(null)}><Icon name="close" /></button>
+          </div>
+        ) : problem && (
+          <div className="message" role="alert">{problem}</div>
         )}
         <UpdateNotice blocked={recorder !== null} />
         <div className="title">
           <b>{replay ? 'Replay' : recorder ? 'Test walk' : 'Map Study'}</b>
           {recorder && <RecordingTime since={recorder.info.startedAt} />}
+          {recorder && (
+            <button className="more" aria-label={showAll ? 'Show less' : 'Show more'} aria-expanded={showAll}
+              onClick={() => setShowAll((v) => !v)}><Icon name="chevron" /></button>
+          )}
           {replay && <button className="text" onClick={closeReplay}>Close</button>}
         </div>
-        <div className="seg" role="group" aria-label="Map mode">
-          {MODES.map(([mode, label]) => (
-            <button key={mode} aria-pressed={settings.mode === mode} onClick={() => changeSettings({ ...settings, mode })}>
-              {label}
-            </button>
-          ))}
-        </div>
+        {!slim && (
+          <div className="seg" role="group" aria-label="Map mode">
+            {MODES.map(([mode, label]) => (
+              <button key={mode} aria-pressed={settings.mode === mode} onClick={() => changeSettings({ ...settings, mode })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {(running || replay) && (
           <SensorData
             s={state}
@@ -322,22 +359,27 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
             onToggle={() => setShowAll((v) => !v)}
           />
         )}
-        <div className="group">
-          <button className="r" onClick={() => setPage('hybrid')}>
-            Hybrid settings
-            <span className="v">{TRIGGERS.find(([t]) => t === settings.trigger)![1]} <Icon name="chevron" /></span>
-          </button>
-          {!replay && (
-            <button className="r" onClick={() => setPage('walks')}>
-              Saved walks<span className="v">{sessions.length} <Icon name="chevron" /></span>
+        {!slim && (
+          <div className="group">
+            <button className="r" onClick={() => setPage('hybrid')}>
+              Hybrid settings
+              <span className="v">{TRIGGERS.find(([t]) => t === settings.trigger)![1]} <Icon name="chevron" /></span>
             </button>
-          )}
-        </div>
+            {!replay && (
+              <button className="r" onClick={() => setPage('walks')}>
+                Saved walks<span className="v">{sessions.length} <Icon name="chevron" /></span>
+              </button>
+            )}
+          </div>
+        )}
         {replay ? (
           <ReplayBar replay={replay} />
         ) : recorder ? (
           <div className="two">
-            <button className="primary" onClick={mark}>Mark decision point{marks > 0 && ` (${marks})`}</button>
+            <button className="primary" onClick={() => mark(false)}>Decision point{marks.here > 0 && ` (${marks.here})`}</button>
+            <button className="secondary across" onClick={() => mark(true)}>
+              Across the street{marks.across > 0 && ` (${marks.across})`}
+            </button>
             <button className="square" aria-label="Stop recording" onClick={askStop}><i className="stop" /></button>
           </div>
         ) : (
@@ -383,6 +425,11 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
           junctions={pointSet.source}
           canLoadHere={state.lat !== null && !recorder && !replay}
           canChange={!recorder}
+          compact={compact}
+          onCompact={(on) => {
+            setCompact(on)
+            localStorage.setItem('compactPanel', JSON.stringify(on))
+          }}
           onLoadHere={loadHere}
           onStudyArea={async () => usePoints(await studyAreaPoints())}
           onError={(m) => {

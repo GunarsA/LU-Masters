@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LatLon } from './geo.ts'
-import { findDecisionPoints, type OsmData, pointsFromGeoJson, pointsToGeoJson } from './osm.ts'
+import { findDecisionPoints, findTrafficLights, lightsFromGeoJson, lightsToGeoJson, mergeLights, type OsmData, pointsFromGeoJson, pointsToGeoJson } from './osm.ts'
 
 // Positions in metres on a local grid.
 const at = (x: number, y: number): LatLon => ({ lat: 56.96 + y / 111_320, lon: 24.11 + x / 60_690 })
@@ -64,8 +64,34 @@ describe('findDecisionPoints', () => {
     ]
     expect(run(...wide)).toHaveLength(1)
   })
+  it('is not affected by traffic lights', () => {
+    const light = { type: 'node' as const, id: 1, ...NODES[1]!, tags: { highway: 'traffic_signals' } }
+    expect(run(...streets, light)).toEqual(run(...streets))
+  })
   it('survives GeoJSON', () => {
     const points = run(...streets)
     expect(pointsFromGeoJson(pointsToGeoJson(points))).toEqual(points)
+  })
+})
+
+describe('findTrafficLights', () => {
+  const node = (id: number, tags: Record<string, string>) => ({ type: 'node' as const, id, ...NODES[id]!, tags })
+  it('finds signals for vehicles and at crossings, but not other crossings', () => {
+    const lights = findTrafficLights({
+      elements: [
+        node(1, { highway: 'traffic_signals' }),
+        node(2, { highway: 'crossing', crossing: 'traffic_signals' }),
+        node(3, { highway: 'crossing', 'crossing:signals': 'yes' }),
+        node(4, { highway: 'crossing', crossing: 'uncontrolled' }),
+        node(5, { highway: 'crossing', crossing: 'traffic_signals', 'crossing:signals': 'no' }),
+        way(1, [20, 21], { highway: 'footway', footway: 'crossing', crossing: 'traffic_signals' }),
+        way(2, [2, 1, 3], { highway: 'residential' }),
+      ],
+    })
+    expect(lights).toHaveLength(5)
+    expect(lightsFromGeoJson(lightsToGeoJson(lights))).toEqual(lights)
+  })
+  it('draws one light per junction', () => {
+    expect(mergeLights([at(0, 0), at(12, 0), at(12, 12), at(200, 0)])).toHaveLength(2)
   })
 })

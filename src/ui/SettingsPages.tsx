@@ -37,10 +37,14 @@ export function HybridPage({ settings, onSettings, onBack }: {
   )
 }
 
-export function ToolsPage({ junctions, canLoadHere, canChange, onLoadHere, onStudyArea, onError, onBack }: {
+export function ToolsPage({
+  junctions, canLoadHere, canChange, compact, onCompact, onLoadHere, onStudyArea, onError, onBack,
+}: {
   junctions: string
   canLoadHere: boolean
   canChange: boolean
+  compact: boolean
+  onCompact: (on: boolean) => void
   onLoadHere: () => Promise<void>
   onStudyArea: () => Promise<void>
   onError: (message: string) => void
@@ -59,7 +63,14 @@ export function ToolsPage({ junctions, canLoadHere, canChange, onLoadHere, onStu
   }
   return (
     <Page title="Tools" onBack={onBack}>
-      <div className="label">Junctions</div>
+      <div className="label">Display</div>
+      <div className="group">
+        <button className="r" role="switch" aria-checked={compact} onClick={() => onCompact(!compact)}>
+          Compact panel<i className="switch" />
+        </button>
+      </div>
+      <p className="hint">Smaller text under the map. The participant's screen does not change.</p>
+      <div className="label">Junctions and traffic lights</div>
       <div className="group">
         <div className="r">In use<span className="v">{busy ? 'Loading…' : junctions}</span></div>
         <button className="r link" disabled={busy || !canLoadHere} onClick={() => void run(onLoadHere)}>

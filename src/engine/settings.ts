@@ -14,6 +14,8 @@ export interface Settings {
   pathRadiusM: number
   /** Switch back only this much further out than the trigger radius. */
   exitMarginM: number
+  /** Also switch back this far after passing a junction. 0 turns it off. Missing in older walks. */
+  passedM: number
   /** Minimum time between two switches. */
   minModeS: number
   /** Worse GPS fixes never cause a switch. */
@@ -33,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   streetRadiusM: 25,
   pathRadiusM: 15,
   exitMarginM: 10,
+  passedM: 12,
   minModeS: 5,
   maxAccuracyM: 25,
   gpsHeadingMinSpeed: 1,
@@ -46,6 +49,7 @@ export const NUMBER_SETTINGS = [
   ['streetRadiusM', 'Street junction radius (m)'],
   ['pathRadiusM', 'Park path radius (m)'],
   ['exitMarginM', 'Extra distance to switch back (m)'],
+  ['passedM', 'Switch back after passing by (m), 0 = off'],
   ['minModeS', 'Minimum time between switches (s)'],
   ['maxAccuracyM', 'Ignore GPS worse than (m)'],
   ['gpsHeadingMinSpeed', 'Use GPS direction above (m/s)'],

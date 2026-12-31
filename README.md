@@ -48,7 +48,9 @@ on that phone. Never commit places near anyone's home.
 ## Test walks and replay
 
 1. Tap the red button and allow location and motion access.
-2. Tap **Mark decision point** wherever you have a real choice of direction.
+2. Tap **Decision point** wherever you have a real choice of direction, and **Across the street** at a
+   junction on the other side that you would not count as one. Tap one or the other at every junction.
+   The arrow at the top of the panel opens the map mode, settings and all sensor data.
 3. Tap stop, then export from **Saved walks**.
 4. On a laptop, open the app and use **Saved walks → Replay an exported file**. Changing a setting
    recalculates the walk immediately.
@@ -60,8 +62,14 @@ The map needs an internet connection.
 
     npm run score -- logs/walk.json
     npm run score -- logs/walk.json --streetRadiusM=30 --trigger=both
+    npm run score -- logs/old-walk.json --passedM=12 --lights=logs/traffic_lights.geojson
 
-Settings are listed in `src/engine/settings.ts`.
+Settings are listed in `src/engine/settings.ts`. Hits are shown next to the number expected by chance:
+a map that is heading-up most of the time gets many hits without being right.
+
+Stops of 5 s or more are listed with the nearest junction and traffic light. A stop within 20 m of a light
+is marked as *possibly* waiting; the data cannot tell for certain. Newer walks contain the lights. For
+older ones, give a file with `--lights`.
 
 ## Decision points
 
@@ -69,8 +77,9 @@ Settings are listed in `src/engine/settings.ts`.
     npm run points -- south,west,north,east     # anywhere else
 
 This filters OpenStreetMap data down to street junctions, park path forks and park entrances, and
-writes `public/data/decision_points.geojson`. In the app, **Tools → Load junctions around me** does the
-same around your position.
+writes `public/data/decision_points.geojson`. Mapped traffic lights go to `traffic_lights.geojson` next to
+it. They are drawn only in the researcher view and never affect when the map rotates. In the app,
+**Tools → Load junctions around me** does the same around your position.
 
 ## Privacy
 

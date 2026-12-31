@@ -47,7 +47,7 @@ describe('geometry', () => {
 
 describe('hybrid switching by distance', () => {
   it('switches at the radius and back only beyond the margin', () => {
-    const e = new Engine(hybrid(), [J])
+    const e = new Engine(hybrid({ passedM: 0 }), [J])
     expect(e.push(fix(0, 40)).orientation).toBe('north')
     expect(e.push(fix(10, 24)).orientation).toBe('heading')
     expect(e.push(fix(20, -30)).orientation).toBe('heading')
@@ -71,12 +71,68 @@ describe('hybrid switching by distance', () => {
   })
   it('stays heading-up when the next junction starts before this one ends', () => {
     const next: DecisionPoint = { ...J, lat: J.lat - 55 / 111_320 }
-    const e = new Engine(hybrid(), [J, next])
+    const e = new Engine(hybrid({ passedM: 0 }), [J, next])
     e.push(fix(0, 20))
     for (let i = 1; i <= 8; i++) expect(e.push(fix(i * 6, 20 - i * 9)).orientation).toBe('heading')
   })
   it('stays north-up without junction data', () => {
     expect(new Engine(hybrid(), []).push(fix(0, 0))).toMatchObject({ orientation: 'north', nearestM: null })
+  })
+})
+
+describe('switching back after passing a junction', () => {
+  it('switches back once the distance has grown by the setting', () => {
+    const e = new Engine(hybrid({ passedM: 12 }), [J])
+    e.push(fix(0, 20))
+    expect(e.push(fix(10, 3)).orientation).toBe('heading')
+    expect(e.push(fix(20, -11)).orientation).toBe('heading')
+    expect(e.push(fix(22, -16)).orientation).toBe('north')
+    expect(e.push(fix(40, -20)).orientation).toBe('north')
+  })
+  it('counts from the closest approach, also when the junction is across a wide street', () => {
+    const e = new Engine(hybrid({ passedM: 12 }), [J])
+    const side = 18 / 60_690
+    const pass = (t: number, north: number) => e.push(fix(t, north, { lon: J.lon + side })).orientation
+    expect(pass(0, 10)).toBe('heading')
+    expect(pass(10, 0)).toBe('heading')
+    expect(pass(20, -20)).toBe('heading') // 27 m away, 9 m more than at the closest point
+    expect(pass(30, -26)).toBe('north')
+  })
+  it('turns again when the walker comes back', () => {
+    const e = new Engine(hybrid({ passedM: 12 }), [J])
+    for (const [t, m] of [[0, 20], [10, 0], [20, -20]] as const) e.push(fix(t, m))
+    expect(e.state.orientation).toBe('north')
+    expect(e.push(fix(30, -5)).orientation).toBe('heading')
+  })
+  it('stays heading-up while another junction is near', () => {
+    const next: DecisionPoint = { ...J, lat: J.lat - 35 / 111_320 }
+    const e = new Engine(hybrid({ passedM: 12 }), [J, next])
+    for (const [t, m] of [[0, 20], [10, 0], [20, -14], [30, -30]] as const) {
+      expect(e.push(fix(t, m)).orientation).toBe('heading')
+    }
+  })
+  it('is off in walks recorded before the setting existed', () => {
+    const { passedM: _, ...old } = hybrid()
+    const e = new Engine(old as Settings, [J])
+    e.push(fix(0, 0))
+    expect(e.push(fix(10, -30)).orientation).toBe('heading')
+  })
+})
+
+describe('returning to the app', () => {
+  const back = (tS: number): Sample => ({ type: 'visibility', t: tS * 1000, visible: true })
+  it('ignores positions from before the return', () => {
+    const e = new Engine(hybrid(), [J])
+    e.push(fix(0, 20))
+    e.push(back(20))
+    expect(e.push(fix(20.1, 80, { fixT: 10_000 })).orientation).toBe('heading')
+    expect(e.push(fix(20.2, 5)).orientation).toBe('heading')
+  })
+  it('can switch at once, without the minimum time', () => {
+    const e = new Engine(hybrid(), [J])
+    e.push(fix(0, 20))
+    e.push(back(2))
+    expect(e.push(fix(3, 80)).orientation).toBe('north')
   })
 })
 

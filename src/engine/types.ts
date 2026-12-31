@@ -1,3 +1,4 @@
+import type { LatLon } from './geo.ts'
 import type { Settings } from './settings.ts'
 
 /** `street`: a junction involving a street. `path`: a fork between park paths only. */
@@ -66,7 +67,8 @@ export type Sample =
         screenAngle: number
       }
     }
-  | { type: 'mark'; t: number }
+  /** `across`: a junction on the other side of the street, noticed but not a real choice. */
+  | { type: 'mark'; t: number; across?: true }
   | { type: 'visibility'; t: number; visible: boolean }
   | { type: 'settings'; t: number; settings: Settings }
   | { type: 'switch'; t: number; orientation: Orientation; nearestM: number | null }
@@ -91,6 +93,8 @@ export interface SessionInfo {
   settings: Settings
   points: DecisionPoint[]
   pointsSource: string
+  /** Traffic lights, one point per signal. Only for the analysis, and missing in older walks. */
+  lights?: LatLon[]
   /** The next two are missing in walks recorded before version 1. */
   mapStyle?: MapStyle
   study?: StudyInfo

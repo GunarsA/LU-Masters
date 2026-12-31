@@ -36,7 +36,7 @@ export function useSensors(live: Live, running: boolean, onSample?: (s: Sample) 
 
   useEffect(() => {
     const onVisibility = () => {
-      live.log({ type: 'visibility', t: Date.now(), visible: document.visibilityState === 'visible' })
+      live.event({ type: 'visibility', t: Date.now(), visible: document.visibilityState === 'visible' })
       if (document.visibilityState === 'hidden') void live.recorder?.flush()
     }
     document.addEventListener('visibilitychange', onVisibility)

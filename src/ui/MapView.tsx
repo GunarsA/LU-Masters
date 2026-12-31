@@ -4,7 +4,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { easeBearing, type EngineState } from '../engine/engine.ts'
 import { angleDiff, circleRing, type LatLon } from '../engine/geo.ts'
-import { pointsToGeoJson } from '../engine/osm.ts'
+import { lightsToGeoJson, mergeLights, pointsToGeoJson } from '../engine/osm.ts'
 import type { CheckpointSet, DecisionPoint, MapStyle, WalkLog } from '../engine/types.ts'
 import { flagIcon, pinIcon } from './icons.tsx'
 import { mapStyle, placesLayer } from './mapStyles.ts'
@@ -14,6 +14,8 @@ setWorkerUrl(workerUrl)
 
 const STUDY_AREA: [number, number] = [24.105, 56.963]
 const NO_POINTS: DecisionPoint[] = []
+const NO_LIGHTS: LatLon[] = []
+const LIGHT_PX = 3 // image pixels per screen pixel
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
 interface Props {
@@ -22,6 +24,8 @@ interface Props {
   mapStyle: MapStyle
   /** Junction dots. Participants must never see them: they show where the map is about to rotate. */
   points?: DecisionPoint[]
+  /** Traffic lights. Not for participants either. */
+  lights?: LatLon[] | undefined
   places?: CheckpointSet | null
   visited?: ReadonlySet<string>
   track?: WalkLog | null
@@ -36,13 +40,13 @@ interface Props {
 }
 
 export function MapView({
-  stateRef, mapStyle: styleKind, points = NO_POINTS, places = null, visited, track = null, follow, zoom,
+  stateRef, mapStyle: styleKind, points = NO_POINTS, lights = NO_LIGHTS, places = null, visited, track = null, follow, zoom,
   coveredTop = 0, coveredBottom = 0, onDrag, onUserMove,
 }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
-  const live = useRef({ follow, onDrag, onUserMove, points, track, zoom, styleKind })
-  live.current = { follow, onDrag, onUserMove, points, track, zoom, styleKind }
+  const live = useRef({ follow, onDrag, onUserMove, points, lights, track, zoom, styleKind })
+  live.current = { follow, onDrag, onUserMove, points, lights, track, zoom, styleKind }
 
   useEffect(() => {
     const m = new MapLibreMap({
@@ -67,7 +71,7 @@ export function MapView({
 
     m.on('load', () => {
       showPlaceLabels(m, live.current.styleKind) // it may have changed while loading
-      for (const id of ['accuracy', 'points', 'track']) m.addSource(id, { type: 'geojson', data: EMPTY })
+      for (const id of ['accuracy', 'points', 'lights', 'track']) m.addSource(id, { type: 'geojson', data: EMPTY })
       m.addLayer({
         id: 'track-line', type: 'line', source: 'track', filter: ['==', '$type', 'LineString'],
         paint: { 'line-color': '#7c3aed', 'line-width': 3, 'line-opacity': 0.6 },
@@ -87,10 +91,18 @@ export function MapView({
       m.addLayer({
         id: 'track-marks', type: 'circle', source: 'track', filter: ['==', '$type', 'Point'],
         paint: {
-          'circle-radius': 7, 'circle-color': '#7c3aed',
-          'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
+          'circle-radius': 7,
+          // Hollow for a junction across the street.
+          'circle-color': ['case', ['get', 'across'], '#fff', '#7c3aed'],
+          'circle-stroke-color': ['case', ['get', 'across'], '#7c3aed', '#fff'], 'circle-stroke-width': 2,
         },
       })
+      m.addImage('light', lightImage(), { pixelRatio: LIGHT_PX })
+      m.addLayer({
+        id: 'lights', type: 'symbol', source: 'lights',
+        layout: { 'icon-image': 'light', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      })
+      setData(m, 'lights', lightsToGeoJson(mergeLights(live.current.lights)))
       setData(m, 'points', pointsToGeoJson(live.current.points))
       setData(m, 'track', trackGeoJson(live.current.track))
     })
@@ -164,6 +176,7 @@ export function MapView({
   }, [stateRef])
 
   useEffect(() => setData(map.current, 'points', pointsToGeoJson(points)), [points])
+  useEffect(() => setData(map.current, 'lights', lightsToGeoJson(mergeLights(lights))), [lights])
   useEffect(() => setData(map.current, 'track', trackGeoJson(track)), [track])
 
   useEffect(() => {
@@ -217,6 +230,31 @@ function setData(m: MapLibreMap | null, id: string, data: GeoJSON.GeoJSON): void
   m?.getSource<GeoJSONSource>(id)?.setData(data)
 }
 
+/** A small traffic light, drawn here so that no image file is needed. */
+function lightImage(): ImageData {
+  const [w, h] = [11, 24]
+  const canvas = document.createElement('canvas')
+  canvas.width = w * LIGHT_PX
+  canvas.height = h * LIGHT_PX
+  const c = canvas.getContext('2d')!
+  c.scale(LIGHT_PX, LIGHT_PX)
+  c.fillStyle = '#fff'
+  c.beginPath()
+  c.roundRect(0, 0, w, h, 4)
+  c.fill()
+  c.fillStyle = '#2b2b30'
+  c.beginPath()
+  c.roundRect(1, 1, w - 2, h - 2, 3)
+  c.fill()
+  for (const [i, colour] of ['#ff5a4f', '#ffc53d', '#3ddc78'].entries()) {
+    c.fillStyle = colour
+    c.beginPath()
+    c.arc(w / 2, 5.5 + i * 6.5, 2.4, 0, Math.PI * 2)
+    c.fill()
+  }
+  return c.getImageData(0, 0, canvas.width, canvas.height)
+}
+
 /** The recorded route plus the places where the decision-point button was tapped. */
 function trackGeoJson(log: WalkLog | null): GeoJSON.FeatureCollection {
   if (!log) return EMPTY
@@ -225,7 +263,9 @@ function trackGeoJson(log: WalkLog | null): GeoJSON.FeatureCollection {
   for (const s of log.samples) {
     if (s.type === 'gps') line.push([s.lon, s.lat])
     else if (s.type === 'mark' && line.length) {
-      features.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: line.at(-1)! } })
+      features.push({
+        type: 'Feature', properties: { across: s.across === true }, geometry: { type: 'Point', coordinates: line.at(-1)! },
+      })
     }
   }
   if (line.length > 1) {
