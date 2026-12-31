@@ -64,6 +64,7 @@ small, .cap { display: block; font-size: 13px; color: var(--grey); font-weight: 
 .bar .right { text-align: right; }
 .early { justify-self: end; min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: 14px; font-weight: 500; color: #4c4c52; pointer-events: auto; }
 .quiet { width: 100%; min-height: 48px; margin-top: 6px; color: #4c4c52; font-weight: 500; }
+.quiet.danger { color: var(--red); margin-top: 0; }
 .time { font-size: 30px; font-weight: 700; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
 .ticks { display: flex; gap: 6px; margin-bottom: 5px; justify-content: flex-end; }
 .ticks i { width: 18px; height: 6px; border-radius: 3px; background: #d5d5dc; transition: background 0.3s; }

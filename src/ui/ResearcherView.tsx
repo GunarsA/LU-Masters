@@ -32,6 +32,8 @@ interface PointSet {
 const NO_POINTS: PointSet = { source: 'None', points: [] }
 const ZOOM = 17
 const INFO_MS = 4000
+/** Recordings shorter than this can be thrown away when stopping. */
+const DISCARD_MS = 60_000
 const MODES: [MapMode, string][] = [
   ['north', 'North-up'],
   ['heading', 'Heading-up'],
@@ -204,11 +206,31 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
     }
   }
 
-  const askStop = () =>
+  const discardTestWalk = async () => {
+    try {
+      live.recorder = null
+      await recorder?.discard()
+      setInfo('Recording deleted.')
+    } catch (e) {
+      setMessage(`The recording could not be deleted. Delete it from Saved walks. ${String(e)}`)
+    }
+    setRecorder(null)
+  }
+
+  const askDiscard = () =>
+    setQuestion({
+      title: 'Delete this recording?', text: 'It cannot be restored.', yes: 'Delete', no: 'Keep recording',
+      danger: true, preferNo: true, onYes: () => void discardTestWalk(),
+    })
+
+  const askStop = () => {
+    const short = recorder !== null && Date.now() - recorder.info.startedAt < DISCARD_MS
     setQuestion({
       title: 'Stop recording?', text: 'The walk is saved on this device.', yes: 'Stop', no: 'Keep recording',
       danger: true, onYes: () => void stopTestWalk(),
+      ...(short && { other: { text: 'Delete recording', onClick: askDiscard } }),
     })
+  }
 
   const mark = (across: boolean) => {
     live.log({ type: 'mark', t: Date.now(), ...(across && { across }) })

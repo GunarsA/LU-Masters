@@ -66,6 +66,13 @@ export class Recorder {
     clearInterval(this.timer)
     return { ...this.info, ...end }
   }
+
+  /** Ends the recording and deletes everything saved so far. */
+  async discard(): Promise<void> {
+    clearInterval(this.timer)
+    this.buffer = []
+    await deleteSession(this.info.id)
+  }
 }
 
 export const listSessions = (): Promise<SessionInfo[]> => db.sessions.orderBy('startedAt').reverse().toArray()

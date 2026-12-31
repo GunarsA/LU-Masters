@@ -81,6 +81,8 @@ export interface Question {
   /** Makes "no" the main button, for things that should not happen by accident. */
   preferNo?: boolean
   onYes: () => void
+  /** A third, less common choice, shown last. */
+  other?: { text: string; onClick: () => void }
 }
 
 /** Used instead of the browser's own dialog, which stops the app, and with it the recording, while open. */
@@ -105,6 +107,17 @@ export function Confirm({ question: q, onClose }: { question: Question | null; o
         <b>{q.title}</b>
         <p>{q.text}</p>
         {q.preferNo ? [no, yes] : [yes, no]}
+        {q.other && (
+          <button
+            className="quiet danger"
+            onClick={() => {
+              onClose()
+              q.other!.onClick()
+            }}
+          >
+            {q.other.text}
+          </button>
+        )}
       </div>
     </div>
   )

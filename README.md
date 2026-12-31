@@ -51,7 +51,8 @@ on that phone. Never commit places near anyone's home.
 2. Tap **Decision point** wherever you have a real choice of direction, and **Across the street** at a
    junction on the other side that you would not count as one. Tap one or the other at every junction.
    The arrow at the top of the panel opens the map mode, settings and all sensor data.
-3. Tap stop, then export from **Saved walks**.
+3. Tap stop, then export from **Saved walks**. In the first minute, stopping also offers
+   **Delete recording**, for when you only wanted a look.
 4. On a laptop, open the app and use **Saved walks → Replay an exported file**. Changing a setting
    recalculates the walk immediately.
 
