@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { locationHelp } from '../sensors/locationHelp.ts'
 import { Icon } from './icons.tsx'
 
 export function clock(ms: number): string {
@@ -49,6 +50,20 @@ export function Page({ title, onBack, foot, children }: {
         {children}
       </div>
       {foot && <div className="foot">{foot}</div>}
+    </div>
+  )
+}
+
+export function LocationHelp() {
+  const { title, steps } = locationHelp({
+    userAgent: navigator.userAgent,
+    maxTouchPoints: navigator.maxTouchPoints,
+    standalone: (navigator as { standalone?: boolean }).standalone === true,
+  })
+  return (
+    <div className="message help" role="alert">
+      <b>{title}</b>
+      <ol>{steps.map((s) => <li key={s}>{s}</li>)}</ol>
     </div>
   )
 }

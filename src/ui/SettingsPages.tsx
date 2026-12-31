@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { DEFAULT_SETTINGS, NUMBER_SETTINGS, type Settings, type Trigger } from '../engine/settings.ts'
 import { Page, SelectRow } from './parts.tsx'
+import { type Theme, THEMES } from './theme.ts'
 
 export const TRIGGERS = [
   ['distance', 'Near a junction'],
@@ -38,11 +39,13 @@ export function HybridPage({ settings, onSettings, onBack }: {
 }
 
 export function ToolsPage({
-  junctions, canLoadHere, canChange, compact, onCompact, onLoadHere, onStudyArea, onError, onBack,
+  junctions, canLoadHere, canChange, theme, onTheme, compact, onCompact, onLoadHere, onStudyArea, onError, onBack,
 }: {
   junctions: string
   canLoadHere: boolean
   canChange: boolean
+  theme: Theme
+  onTheme: (t: Theme) => void
   compact: boolean
   onCompact: (on: boolean) => void
   onLoadHere: () => Promise<void>
@@ -65,11 +68,15 @@ export function ToolsPage({
     <Page title="Tools" onBack={onBack}>
       <div className="label">Display</div>
       <div className="group">
+        <SelectRow label="Appearance" value={theme} options={THEMES} onChange={onTheme} />
         <button className="r" role="switch" aria-checked={compact} onClick={() => onCompact(!compact)}>
           Compact panel<i className="switch" />
         </button>
       </div>
-      <p className="hint">Smaller text under the map. The participant's screen does not change.</p>
+      <p className="hint">
+        Automatic follows the phone. Compact means smaller text under the map. The participant's screen is always
+        light and never compact.
+      </p>
       <div className="label">Junctions and traffic lights</div>
       <div className="group">
         <div className="r">In use<span className="v">{busy ? 'Loading…' : junctions}</span></div>

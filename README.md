@@ -45,6 +45,13 @@ on geojson.io. Give every place its own `id`, keep them at least 150 m apart, an
 To try the app elsewhere, use **Test checkpoints around me** on the New walk page. They are stored only
 on that phone. Never commit places near anyone's home.
 
+If location is refused, the app shows the steps for that phone. On an iPhone, location is often off for
+Safari as a whole (Settings → Privacy & Security → Location Services → Safari Websites). Links opened
+inside other apps may not get location at all, so open the page in Safari.
+
+The researcher view follows the phone's light or dark setting, or the choice in **Tools → Appearance**.
+The participant's screen is always light, so that everyone sees the same map.
+
 ## Test walks and replay
 
 1. Tap the red button and allow location and motion access.

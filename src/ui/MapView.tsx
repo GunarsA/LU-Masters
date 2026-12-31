@@ -22,6 +22,7 @@ interface Props {
   /** Read on every frame, so sensor updates do not re-render the map component. */
   stateRef: RefObject<EngineState>
   mapStyle: MapStyle
+  dark?: boolean
   /** Junction dots. Participants must never see them: they show where the map is about to rotate. */
   points?: DecisionPoint[]
   /** Traffic lights. Not for participants either. */
@@ -40,18 +41,18 @@ interface Props {
 }
 
 export function MapView({
-  stateRef, mapStyle: styleKind, points = NO_POINTS, lights = NO_LIGHTS, places = null, visited, track = null, follow, zoom,
+  stateRef, mapStyle: styleKind, dark = false, points = NO_POINTS, lights = NO_LIGHTS, places = null, visited, track = null, follow, zoom,
   coveredTop = 0, coveredBottom = 0, onDrag, onUserMove,
 }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
-  const live = useRef({ follow, onDrag, onUserMove, points, lights, track, zoom, styleKind })
-  live.current = { follow, onDrag, onUserMove, points, lights, track, zoom, styleKind }
+  const live = useRef({ follow, onDrag, onUserMove, points, lights, track, zoom, styleKind, dark })
+  live.current = { follow, onDrag, onUserMove, points, lights, track, zoom, styleKind, dark }
 
   useEffect(() => {
     const m = new MapLibreMap({
       container: box.current!,
-      style: mapStyle(live.current.styleKind),
+      style: mapStyle(live.current.styleKind, live.current.dark),
       center: STUDY_AREA,
       zoom: 15,
       dragRotate: false,
@@ -70,7 +71,6 @@ export function MapView({
     let puckShown = false
 
     m.on('load', () => {
-      showPlaceLabels(m, live.current.styleKind) // it may have changed while loading
       for (const id of ['accuracy', 'points', 'lights', 'track']) m.addSource(id, { type: 'geojson', data: EMPTY })
       m.addLayer({
         id: 'track-line', type: 'line', source: 'track', filter: ['==', '$type', 'LineString'],
@@ -103,6 +103,7 @@ export function MapView({
         layout: { 'icon-image': 'light', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
       })
       setData(m, 'lights', lightsToGeoJson(mergeLights(live.current.lights)))
+      applyStyle(m, live.current.styleKind, live.current.dark) // it may have changed while loading
       setData(m, 'points', pointsToGeoJson(live.current.points))
       setData(m, 'track', trackGeoJson(live.current.track))
     })
@@ -181,8 +182,8 @@ export function MapView({
 
   useEffect(() => {
     const m = map.current
-    if (m?.getSource('accuracy')) showPlaceLabels(m, styleKind)
-  }, [styleKind])
+    if (m?.getSource('accuracy')) applyStyle(m, styleKind, dark)
+  }, [styleKind, dark])
 
   useEffect(() => {
     map.current?.setPadding({ top: coveredTop, bottom: coveredBottom, left: 0, right: 0 })
@@ -220,10 +221,17 @@ export function MapView({
   return <div ref={box} className="map" />
 }
 
-function showPlaceLabels(m: MapLibreMap, kind: MapStyle): void {
+/** Changes labels and colours in place, because loading a new style would drop the route and the dots. */
+function applyStyle(m: MapLibreMap, kind: MapStyle, dark: boolean): void {
+  for (const layer of mapStyle('minimal', dark).layers) {
+    for (const [name, value] of Object.entries(layer.paint ?? {})) {
+      m.setPaintProperty(layer.id, name as Parameters<typeof m.setPaintProperty>[1], value)
+    }
+  }
+  m.setPaintProperty('track-line', 'line-color', dark ? '#b79bff' : '#7c3aed')
   if (m.getLayer('places')) m.removeLayer('places')
-  const layer = placesLayer(kind)
-  if (layer) m.addLayer(layer, m.getLayer('track-line') ? 'track-line' : undefined)
+  const layer = placesLayer(kind, dark)
+  if (layer) m.addLayer(layer, 'track-line')
 }
 
 function setData(m: MapLibreMap | null, id: string, data: GeoJSON.GeoJSON): void {

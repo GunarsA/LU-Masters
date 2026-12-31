@@ -17,8 +17,9 @@ import { GROUP_MODE } from '../study-config.ts'
 import { Icon } from './icons.tsx'
 import { MapView } from './MapView.tsx'
 import { MAP_STYLES, NewWalkPage } from './NewWalkPage.tsx'
-import { clock, Confirm, type Question, useCovered, useNow } from './parts.tsx'
+import { clock, Confirm, LocationHelp, type Question, useCovered, useNow } from './parts.tsx'
 import { HybridPage, ToolsPage, TRIGGERS } from './SettingsPages.tsx'
+import type { useTheme } from './theme.ts'
 import { useSensors } from './useSensors.ts'
 import { WalksPage } from './WalksPage.tsx'
 
@@ -39,9 +40,8 @@ const MODES: [MapMode, string][] = [
   ['heading', 'Heading-up'],
   ['hybrid', 'Hybrid'],
 ]
-const GPS_TEXT: Record<GpsProblem, string> = {
+const GPS_TEXT: Record<Exclude<GpsProblem, 'blocked'>, string> = {
   unsupported: 'This device has no location service.',
-  blocked: 'Location is blocked. Allow it for this site in the browser settings.',
   waiting: 'No location yet. Go outdoors and wait a moment.',
 }
 
@@ -92,10 +92,11 @@ type PageName = 'new' | 'walks' | 'hybrid' | 'tools'
 interface Props {
   showWalks: boolean
   error?: string | undefined
+  look: ReturnType<typeof useTheme>
   onHandOver: (recorder: Recorder) => void
 }
 
-export function ResearcherView({ showWalks, error, onHandOver }: Props) {
+export function ResearcherView({ showWalks, error, look, onHandOver }: Props) {
   const [settings, setSettings] = useState<Settings>(() => ({ ...DEFAULT_SETTINGS, ...load<Settings>('settings') }))
   const [pointSet, setPointSet] = useState<PointSet>(() => load<PointSet>('points') ?? NO_POINTS)
   const [studyPlaces, setStudyPlaces] = useState<CheckpointSet | null>(null)
@@ -298,7 +299,6 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
   const replayT = replay ? replay.log.samples[0]!.t + replay.positionMs : 0
   const visited = new Set(arrivals.filter((s) => s.t <= replayT).map((s) => visitedBy(s)!))
 
-  const problem = gpsProblem && GPS_TEXT[gpsProblem]
   // While recording, the map matters most: everything but the numbers and the buttons waits behind a tap.
   const slim = recorder !== null && !showAll
   return (
@@ -306,6 +306,7 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
       <MapView
         stateRef={live.stateRef}
         mapStyle={mapStyle}
+        dark={look.dark}
         points={replay ? replay.log.session.points : pointSet.points}
         lights={replay?.log.session.lights ?? pointSet.lights}
         places={replayPlaces}
@@ -345,13 +346,14 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
 
       <div className="sheet" ref={sheetRef}>
         {info && <div className="message good" role="status">{info}</div>}
-        {message ? (
+        {gpsProblem === 'blocked' ? <LocationHelp /> : gpsProblem && (
+          <div className="message" role="alert">{GPS_TEXT[gpsProblem]}</div>
+        )}
+        {message && (
           <div className="message" role="alert">
             {message}
             <button aria-label="Close message" onClick={() => setMessage(null)}><Icon name="close" /></button>
           </div>
-        ) : problem && (
-          <div className="message" role="alert">{problem}</div>
         )}
         <UpdateNotice blocked={recorder !== null} />
         <div className="title">
@@ -421,7 +423,7 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
           accuracy={state.accuracy}
           compass={state.compassRaw !== null}
           awake={awake}
-          gpsBlocked={gpsProblem === 'blocked' || gpsProblem === 'unsupported'}
+          gpsProblem={gpsProblem}
           onCheckPhone={() => void startSensors()}
           onMakeTestPlaces={makeTestPlaces}
           onHandOver={handOver}
@@ -447,6 +449,8 @@ export function ResearcherView({ showWalks, error, onHandOver }: Props) {
           junctions={pointSet.source}
           canLoadHere={state.lat !== null && !recorder && !replay}
           canChange={!recorder}
+          theme={look.theme}
+          onTheme={look.onTheme}
           compact={compact}
           onCompact={(on) => {
             setCompact(on)

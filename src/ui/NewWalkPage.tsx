@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { warningFor } from '../engine/study.ts'
 import type { CheckpointSet, Group, MapStyle, StudyInfo } from '../engine/types.ts'
+import type { GpsProblem } from '../sensors/gps.ts'
 import { TIME_LIMITS_MIN } from '../study-config.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { Confirm, Page, type Question, SelectRow } from './parts.tsx'
+import { Confirm, LocationHelp, Page, type Question, SelectRow } from './parts.tsx'
 
 const GROUPS: [Group, IconName, string][] = [
   ['G1', 'noMap', 'No map'],
@@ -27,7 +28,7 @@ interface Props {
   accuracy: number | null
   compass: boolean
   awake: boolean
-  gpsBlocked: boolean
+  gpsProblem: GpsProblem | null
   onCheckPhone: () => void
   onMakeTestPlaces: () => void
   onHandOver: (study: StudyInfo, style: MapStyle) => Promise<void>
@@ -178,11 +179,16 @@ export function NewWalkPage(p: Props) {
       <div className="group">
         <div className="r">
           Location
-          {mark(located, p.accuracy !== null ? `±${Math.round(p.accuracy)} m` : p.gpsBlocked ? 'Blocked' : 'Searching…')}
+          {mark(located, p.accuracy !== null ? `±${Math.round(p.accuracy)} m` : p.gpsProblem === 'blocked' ? 'Blocked' : p.gpsProblem === 'unsupported' ? 'Not available' : 'Searching…')}
         </div>
-        <div className="r">Compass{mark(p.compass)}</div>
+        <div className="r">Compass (motion access){mark(p.compass)}</div>
         <div className="r">Screen stays on{mark(p.awake)}</div>
       </div>
+      {p.gpsProblem === 'blocked' ? <LocationHelp /> : (
+        <p className="hint">
+          The phone may ask twice: about motion, for the compass, and about location. Both are needed.
+        </p>
+      )}
       <Confirm question={question} onClose={() => setQuestion(null)} />
     </Page>
   )
